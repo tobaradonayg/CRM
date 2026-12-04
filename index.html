@@ -275,11 +275,15 @@
 
             <div class="mb-6">
                 <div class="relative">
-                    <input type="text" id="client-search" placeholder="Buscar por nombre, apellidos, teléfono, dirección o categoría..." class="w-full px-4 py-3 pl-12 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition duration-150 shadow-sm text-base">
+                    <input type="text" id="client-search" placeholder="Buscar por nombre, apellidos, teléfono, dirección o categoría..." class="w-full px-4 py-3 pl-12 pr-10 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition duration-150 shadow-sm text-base">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 absolute left-4 top-3.5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                     </svg>
+                    <button id="client-search-clear" type="button" class="hidden absolute right-3 top-3 text-gray-400 hover:text-gray-700 p-1 rounded-full hover:bg-gray-100 transition" title="Limpiar búsqueda">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                    </button>
                 </div>
+                <p id="client-search-count" class="text-xs text-gray-500 mt-2 ml-1"></p>
             </div>
 
             <div id="clients-list" class="space-y-2"></div>
@@ -830,6 +834,11 @@
     }
     // FIX: Normalización de teléfono
     function normalizePhone(p) { return p ? String(p).replace(/[^0-9]/g, '') : ''; }
+    // FIX: Normalización de texto para búsqueda (quita acentos, minúsculas, trim)
+    function normalizeText(s) {
+        if (!s) return '';
+        return String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+    }
 
     function showMessage(message) {
         messageText.textContent = message;
@@ -1152,19 +1161,41 @@
         try {
             allClients = JSON.parse(localStorage.getItem('clients') || '[]');
             let filtered = allClients;
-            if (searchTerm) {
-                const t = searchTerm.toLowerCase();
-                // FIX: usar normalizedPhone para búsqueda más robusta
-                filtered = allClients.filter(c =>
-                    `${c.name} ${c.lastname}`.toLowerCase().includes(t) ||
-                    c.phone.includes(t) ||
-                    normalizePhone(c.phone).includes(normalizePhone(t)) ||
-                    (c.address||'').toLowerCase().includes(t) ||
-                    (c.categories||[]).join(' ').toLowerCase().includes(t)
-                );
+            const hasSearch = searchTerm && searchTerm.trim();
+            if (hasSearch) {
+                const t = normalizeText(searchTerm);
+                const tPhone = normalizePhone(searchTerm);
+                filtered = allClients.filter(c => {
+                    const haystack = normalizeText(`${c.name} ${c.lastname} ${c.phone} ${c.address||''} ${(c.categories||[]).join(' ')}`);
+                    return haystack.includes(t) || (tPhone && normalizePhone(c.phone).includes(tPhone));
+                });
             }
             clientsList.innerHTML = '';
-            if (filtered.length === 0) { noClientsMessage.classList.remove('hidden'); return; }
+            // Mostrar/ocultar botón limpiar
+            const clearBtn = document.getElementById('client-search-clear');
+            if (clearBtn) clearBtn.classList.toggle('hidden', !hasSearch);
+            // Mostrar contador de resultados
+            const countEl = document.getElementById('client-search-count');
+            if (countEl) {
+                if (hasSearch) {
+                    countEl.textContent = `${filtered.length} de ${allClients.length} cliente(s)`;
+                    countEl.classList.remove('hidden');
+                } else {
+                    countEl.textContent = allClients.length > 0 ? `${allClients.length} cliente(s) en total` : '';
+                    countEl.classList.toggle('hidden', allClients.length === 0);
+                }
+            }
+            if (filtered.length === 0) {
+                noClientsMessage.classList.remove('hidden');
+                if (hasSearch) {
+                    noClientsMessage.querySelector('h3').textContent = 'Sin resultados';
+                    noClientsMessage.querySelector('p').textContent = `No se encontró "${searchTerm}". Prueba con otra palabra o revisa los acentos.`;
+                } else {
+                    noClientsMessage.querySelector('h3').textContent = 'No hay clientes registrados';
+                    noClientsMessage.querySelector('p').textContent = 'Comienza agregando tu primer cliente.';
+                }
+                return;
+            }
             noClientsMessage.classList.add('hidden');
             filtered.forEach(c => {
                 const card = document.createElement('div');
@@ -1279,10 +1310,10 @@
             if (color === 'orange') colorClass = 'bg-orange-100 text-orange-800';
             if (color === 'red') colorClass = 'bg-red-100 text-red-800';
             activeHtml += `<div class="rounded-xl bg-sky-900 text-sky-100 p-4 space-y-2">
-                <div class="flex justify-between items-center"><span class="text-xs ${colorClass} px-2 py-1 rounded-full font-bold">Faltan ${days} días</span><button onclick="goToMapProject(${p.id})" class="text-xs bg-sky-600 hover:bg-sky-700 px-3 py-1 rounded text-white font-medium">Ver en mapa</button></div>
+                <div class="flex justify-between items-center"><span class="text-xs ${colorClass} px-2 py-1 rounded-full font-bold">Faltan ${days} días</span><button onclick="goToMapProject('${p.id}')" class="text-xs bg-sky-600 hover:bg-sky-700 px-3 py-1 rounded text-white font-medium">Ver en mapa</button></div>
                 <p><span class="font-medium text-sky-300">Proyecto:</span> ${p.material || 'N/A'}</p>
                 <p><span class="font-medium text-sky-300">Cierre:</span> ${p.closeDate || 'Sin fecha'}</p>
-                <div class="flex gap-2 pt-2 border-t border-sky-800 mt-2"><button onclick="markItemWon('project', ${p.id})" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white py-1.5 rounded text-xs font-medium">Ganado</button><button onclick="openLossModal('project', ${p.id})" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-1.5 rounded text-xs font-medium">Perder</button></div></div>`;
+                <div class="flex gap-2 pt-2 border-t border-sky-800 mt-2"><button onclick="markItemWon('project', '${p.id}')" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white py-1.5 rounded text-xs font-medium">Ganado</button><button onclick="openLossModal('project', '${p.id}')" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-1.5 rounded text-xs font-medium">Perder</button></div></div>`;
         });
         activeQuotes.forEach(q => {
             const days = daysRemaining(q.closeDate);
@@ -1290,12 +1321,12 @@
             let colorClass = 'bg-green-100 text-green-800';
             if (color === 'orange') colorClass = 'bg-orange-100 text-orange-800';
             if (color === 'red') colorClass = 'bg-red-100 text-red-800';
-            let projectBtn = q.projectId ? `<button onclick="goToMapProject(${q.projectId})" class="flex-1 bg-sky-600 hover:bg-sky-700 text-white py-1.5 rounded text-xs font-medium">Ver en mapa</button>` : '';
+            let projectBtn = q.projectId ? `<button onclick="goToMapProject('${q.projectId}')" class="flex-1 bg-sky-600 hover:bg-sky-700 text-white py-1.5 rounded text-xs font-medium">Ver en mapa</button>` : '';
             activeHtml += `<div class="rounded-xl bg-emerald-900 text-emerald-100 p-4 space-y-2">
                 <div class="flex justify-between items-center"><span class="text-xs ${colorClass} px-2 py-1 rounded-full font-bold">Cierre en ${days} días</span><span class="text-xs bg-emerald-600 px-2 py-1 rounded-full font-bold">$${parseFloat(q.amount).toFixed(2)}</span></div>
                 <p><span class="font-medium text-emerald-300">Cotización No:</span> ${q.quoteNumber || 'N/A'}</p>
                 <p><span class="font-medium text-emerald-300">Materiales:</span> ${q.materials.join(', ')}</p>
-                <div class="flex gap-2 pt-2 border-t border-emerald-800 mt-2"><button onclick="openQuoteModal(null, ${q.id})" class="flex-1 bg-sky-600 hover:bg-sky-700 text-white py-1.5 rounded text-xs font-medium">Editar</button>${projectBtn}<button onclick="markItemWon('quote', ${q.id})" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white py-1.5 rounded text-xs font-medium">Ganado</button><button onclick="openLossModal('quote', ${q.id})" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-1.5 rounded text-xs font-medium">Perder</button></div></div>`;
+                <div class="flex gap-2 pt-2 border-t border-emerald-800 mt-2"><button onclick="openQuoteModal(null, '${q.id}')" class="flex-1 bg-sky-600 hover:bg-sky-700 text-white py-1.5 rounded text-xs font-medium">Editar</button>${projectBtn}<button onclick="markItemWon('quote', '${q.id}')" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white py-1.5 rounded text-xs font-medium">Ganado</button><button onclick="openLossModal('quote', '${q.id}')" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-1.5 rounded text-xs font-medium">Perder</button></div></div>`;
         });
         if (activeHtml === '') activeHtml = '<p class="text-sm text-gray-500 italic">No hay proyectos ni cotizaciones activas.</p>';
         activeList.innerHTML = activeHtml;
@@ -1310,7 +1341,7 @@
                 <div class="flex justify-between items-center"><span class="text-xs bg-green-500 px-2 py-1 rounded-full font-bold text-white">Proyecto Ganado</span></div>
                 <p><span class="font-medium text-slate-300">Proyecto:</span> ${p.material || 'N/A'}</p>
                 <p><span class="font-medium text-slate-300">Fecha Cierre:</span> ${p.closedAt ? new Date(p.closedAt).toLocaleDateString() : 'N/A'}</p>
-                <div class="flex gap-2 pt-2 border-t border-slate-600 mt-2"><button onclick="reopenItem('project', ${p.id})" class="flex-1 bg-yellow-600 hover:bg-yellow-700 text-white py-1.5 rounded text-xs font-medium">Reabrir</button><button onclick="deleteItemPermanent('project', ${p.id})" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-1.5 rounded text-xs font-medium">Borrar</button></div></div>`;
+                <div class="flex gap-2 pt-2 border-t border-slate-600 mt-2"><button onclick="reopenItem('project', '${p.id}')" class="flex-1 bg-yellow-600 hover:bg-yellow-700 text-white py-1.5 rounded text-xs font-medium">Reabrir</button><button onclick="deleteItemPermanent('project', '${p.id}')" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-1.5 rounded text-xs font-medium">Borrar</button></div></div>`;
         });
         wonQuotes.forEach(q => {
             wonHtml += `<div class="rounded-xl bg-slate-700 text-slate-100 p-4 space-y-2">
@@ -1318,7 +1349,7 @@
                 <p><span class="font-medium text-slate-300">Cotización No:</span> ${q.quoteNumber || 'N/A'}</p>
                 <p><span class="font-medium text-slate-300">Materiales:</span> ${q.materials.join(', ')}</p>
                 <p><span class="font-medium text-slate-300">Fecha Cierre:</span> ${q.closedAt ? new Date(q.closedAt).toLocaleDateString() : 'N/A'}</p>
-                <div class="flex gap-2 pt-2 border-t border-slate-600 mt-2"><button onclick="reopenItem('quote', ${q.id})" class="flex-1 bg-yellow-600 hover:bg-yellow-700 text-white py-1.5 rounded text-xs font-medium">Reabrir</button><button onclick="deleteItemPermanent('quote', ${q.id})" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-1.5 rounded text-xs font-medium">Borrar</button></div></div>`;
+                <div class="flex gap-2 pt-2 border-t border-slate-600 mt-2"><button onclick="reopenItem('quote', '${q.id}')" class="flex-1 bg-yellow-600 hover:bg-yellow-700 text-white py-1.5 rounded text-xs font-medium">Reabrir</button><button onclick="deleteItemPermanent('quote', '${q.id}')" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-1.5 rounded text-xs font-medium">Borrar</button></div></div>`;
         });
         if (wonHtml === '') wonHtml = '<p class="text-sm text-gray-500 italic">Este cliente aún no tiene ventas registradas.</p>';
         wonList.innerHTML = wonHtml;
@@ -1332,13 +1363,13 @@
             lostHtml += `<div class="rounded-xl bg-red-900 text-red-100 p-4 space-y-2"><div class="flex justify-between items-center"><span class="text-xs bg-red-500 px-2 py-1 rounded-full font-bold text-white">Proyecto Perdido</span></div>
                 <p><span class="font-medium text-red-300">Proyecto:</span> ${p.material || 'N/A'}</p>
                 <p class="bg-red-950 p-2 rounded text-xs"><span class="font-bold text-red-200">Razón:</span> ${p.lossReason || 'No especificada'}</p>
-                <div class="flex gap-2 pt-2 border-t border-red-800 mt-2"><button onclick="reopenItem('project', ${p.id})" class="flex-1 bg-yellow-600 hover:bg-yellow-700 text-white py-1.5 rounded text-xs font-medium">Reabrir</button><button onclick="deleteItemPermanent('project', ${p.id})" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-1.5 rounded text-xs font-medium">Borrar</button></div></div>`;
+                <div class="flex gap-2 pt-2 border-t border-red-800 mt-2"><button onclick="reopenItem('project', '${p.id}')" class="flex-1 bg-yellow-600 hover:bg-yellow-700 text-white py-1.5 rounded text-xs font-medium">Reabrir</button><button onclick="deleteItemPermanent('project', '${p.id}')" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-1.5 rounded text-xs font-medium">Borrar</button></div></div>`;
         });
         lostQuotes.forEach(q => {
             lostHtml += `<div class="rounded-xl bg-red-900 text-red-100 p-4 space-y-2"><div class="flex justify-between items-center"><span class="text-xs bg-red-500 px-2 py-1 rounded-full font-bold text-white">Cotización Perdida</span><span class="text-xs bg-red-600 px-2 py-1 rounded-full font-bold">$${parseFloat(q.amount).toFixed(2)}</span></div>
                 <p><span class="font-medium text-red-300">Cotización No:</span> ${q.quoteNumber || 'N/A'}</p>
                 <p class="bg-red-950 p-2 rounded text-xs"><span class="font-bold text-red-200">Razón:</span> ${q.lossReason || 'No especificada'}</p>
-                <div class="flex gap-2 pt-2 border-t border-red-800 mt-2"><button onclick="reopenItem('quote', ${q.id})" class="flex-1 bg-yellow-600 hover:bg-yellow-700 text-white py-1.5 rounded text-xs font-medium">Reabrir</button><button onclick="deleteItemPermanent('quote', ${q.id})" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-1.5 rounded text-xs font-medium">Borrar</button></div></div>`;
+                <div class="flex gap-2 pt-2 border-t border-red-800 mt-2"><button onclick="reopenItem('quote', '${q.id}')" class="flex-1 bg-yellow-600 hover:bg-yellow-700 text-white py-1.5 rounded text-xs font-medium">Reabrir</button><button onclick="deleteItemPermanent('quote', '${q.id}')" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-1.5 rounded text-xs font-medium">Borrar</button></div></div>`;
         });
         if (lostHtml === '') lostHtml = '<p class="text-sm text-gray-500 italic">No hay registros de pérdidas.</p>';
         lostList.innerHTML = lostHtml;
@@ -1355,7 +1386,7 @@
                 return `<div class="rounded-xl bg-gray-800 text-gray-100 p-4 space-y-1">
                     <div class="flex justify-between items-center"><span class="text-xs bg-indigo-500 px-2 py-1 rounded-full font-bold text-white">${a.type}</span><span class="text-xs text-gray-400">${date}</span></div>
                     <p class="text-sm mt-2">${a.note || 'Sin notas'}</p>${nextActionHtml}
-                    <div class="flex gap-2 pt-2 mt-2 border-t border-gray-700"><button onclick="openActivityModal(${a.id})" class="flex-1 bg-sky-600 hover:bg-sky-700 text-white py-1 rounded text-xs">Editar</button><button onclick="deleteActivity(${a.id})" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-1 rounded text-xs">Borrar</button></div></div>`;
+                    <div class="flex gap-2 pt-2 mt-2 border-t border-gray-700"><button onclick="openActivityModal('${a.id}')" class="flex-1 bg-sky-600 hover:bg-sky-700 text-white py-1 rounded text-xs">Editar</button><button onclick="deleteActivity('${a.id}')" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-1 rounded text-xs">Borrar</button></div></div>`;
             }).join('');
         } else {
             activitiesListContainer.innerHTML = `<p class="text-sm text-gray-500 italic">Aún no hay interacciones registradas.</p>`;
@@ -1439,21 +1470,21 @@
     window.markItemWon = function(type, id, isInternalCall = false) {
         if (type === 'quote') {
             let quotes = JSON.parse(localStorage.getItem('quotes') || '[]');
-            const i = quotes.findIndex(q => q.id === id);
+            const i = quotes.findIndex(q => String(q.id) === String(id));
             if (i !== -1) {
                 quotes[i].status = 'ganada';
                 quotes[i].closedAt = new Date().toISOString();
                 localStorage.setItem('quotes', JSON.stringify(quotes));
-                if (quotes[i].projectId && !isInternalCall) markItemWon('project', quotes[i].projectId, true);
+                if (quotes[i].projectId && !isInternalCall) markItemWon('project', String(quotes[i].projectId), true);
             }
         } else if (type === 'project') {
             let projects = getStoredProjects();
-            const i = projects.findIndex(p => p.id === id);
+            const i = projects.findIndex(p => String(p.id) === String(id));
             if (i !== -1) {
                 projects[i].status = 'ganado';
                 projects[i].closedAt = new Date().toISOString();
                 saveProjects(projects);
-                removeMarkerFromMap(id);
+                removeMarkerFromMap(String(id));
             }
         }
         if (!isInternalCall) {
@@ -1477,15 +1508,15 @@
         if (!reason) return alert('Debes escribir una razón para registrar la pérdida.');
         if (losingItemType === 'quote') {
             let quotes = JSON.parse(localStorage.getItem('quotes') || '[]');
-            const i = quotes.findIndex(q => q.id === losingItemId);
+            const i = quotes.findIndex(q => String(q.id) === String(losingItemId));
             if (i !== -1) {
                 quotes[i].status = 'perdida'; quotes[i].lossReason = reason; quotes[i].closedAt = new Date().toISOString();
                 localStorage.setItem('quotes', JSON.stringify(quotes));
-                if (quotes[i].projectId) markItemLost('project', quotes[i].projectId, reason, true);
+                if (quotes[i].projectId) markItemLost('project', String(quotes[i].projectId), reason, true);
             }
         } else if (losingItemType === 'project') {
             let projects = getStoredProjects();
-            const i = projects.findIndex(p => p.id === losingItemId);
+            const i = projects.findIndex(p => String(p.id) === String(losingItemId));
             if (i !== -1) { projects[i].status = 'perdido'; projects[i].lossReason = reason; projects[i].closedAt = new Date().toISOString(); saveProjects(projects); removeMarkerFromMap(losingItemId); }
         }
         document.getElementById('lossReasonModal').classList.add('hidden');
@@ -1496,18 +1527,18 @@
     window.markItemLost = function(type, id, reason, isInternalCall = false) {
         if (type === 'project') {
             let projects = getStoredProjects();
-            const i = projects.findIndex(p => p.id === id);
+            const i = projects.findIndex(p => String(p.id) === String(id));
             if (i !== -1) { projects[i].status = 'perdido'; projects[i].lossReason = reason; projects[i].closedAt = new Date().toISOString(); saveProjects(projects); removeMarkerFromMap(id); }
         }
     }
     window.reopenItem = function(type, id) {
         if (type === 'quote') {
             let quotes = JSON.parse(localStorage.getItem('quotes') || '[]');
-            const i = quotes.findIndex(q => q.id === id);
+            const i = quotes.findIndex(q => String(q.id) === String(id));
             if (i !== -1) { quotes[i].status = 'abierta'; quotes[i].lossReason = null; quotes[i].closedAt = null; localStorage.setItem('quotes', JSON.stringify(quotes)); }
         } else if (type === 'project') {
             let projects = getStoredProjects();
-            const i = projects.findIndex(p => p.id === id);
+            const i = projects.findIndex(p => String(p.id) === String(id));
             if (i !== -1) { projects[i].status = 'activo'; projects[i].lossReason = null; projects[i].closedAt = null; saveProjects(projects); createMarker(projects[i]); }
         }
         showMessage('Registro reabierto y devuelto a Activos.');
@@ -1516,21 +1547,21 @@
     window.deleteItemPermanent = function(type, id) {
         if (!confirm('¿Borrar definitivamente este registro? Esta acción no se puede deshacer.')) return;
         if (type === 'quote') {
-            let quotes = JSON.parse(localStorage.getItem('quotes') || '[]').filter(q => q.id !== id);
+            let quotes = JSON.parse(localStorage.getItem('quotes') || '[]').filter(q => String(q.id) !== String(id));
             localStorage.setItem('quotes', JSON.stringify(quotes));
         } else if (type === 'project') {
-            let projects = getStoredProjects().filter(p => p.id !== id);
+            let projects = getStoredProjects().filter(p => String(p.id) !== String(id));
             saveProjects(projects);
             removeMarkerFromMap(id);
         }
         showMessage('Registro borrado permanentemente.');
         if (currentClientId) openClientDetail(currentClientId);
     }
-    function removeMarkerFromMap(id) { const m = markersMap.get(id); if (m) { m.remove(); markersMap.delete(id); } }
+    function removeMarkerFromMap(id) { const m = markersMap.get(String(id)); if (m) { m.remove(); markersMap.delete(String(id)); } }
     window.goToMapProject = function(projectId) {
         closeClientViewModal();
         switchView('projects');
-        setTimeout(() => { const marker = markersMap.get(projectId); if (marker) { map.setView(marker.getLatLng(), 17); marker.openPopup(); } }, 300);
+        setTimeout(() => { const marker = markersMap.get(String(projectId)); if (marker) { map.setView(marker.getLatLng(), 17); marker.openPopup(); } }, 300);
     }
 
     // EDICIÓN Y ELIMINACIÓN DE CLIENTE
@@ -1755,10 +1786,14 @@
     const clientIdInput = document.getElementById('clientId');
 
     clientSearchInput.addEventListener('input', () => {
-        const q = clientSearchInput.value.toLowerCase().trim();
+        const q = normalizeText(clientSearchInput.value);
+        const qPhone = normalizePhone(clientSearchInput.value);
         clientResults.innerHTML = '';
         if (!q) { clientResults.classList.add('hidden'); return; }
-        const matches = getClients().filter(c => `${c.name} ${c.lastname||''} ${c.phone}`.toLowerCase().includes(q));
+        const matches = getClients().filter(c => {
+            const hay = normalizeText(`${c.name} ${c.lastname||''} ${c.phone}`);
+            return hay.includes(q) || (qPhone && normalizePhone(c.phone).includes(qPhone));
+        });
         if (!matches.length) {
             clientResults.innerHTML = `<div class="px-3 py-2 text-sm text-gray-500">Sin resultados</div>`;
             clientResults.classList.remove('hidden');
@@ -1830,7 +1865,20 @@
         if (e.target.id === 'settingsModal') closeSettingsModal();
     });
     function closeModal() { pModal.classList.add('hidden'); editingProjectId = null; document.body.classList.remove('modal-open'); setTimeout(() => { if(map) map.invalidateSize(); }, 200); }
-    clientSearch.addEventListener('input', e => loadAndDisplayClients(e.target.value));
+    // Buscador dinámico con debounce (sin lag) + botón limpiar
+    let _searchDebounce = null;
+    clientSearch.addEventListener('input', e => {
+        clearTimeout(_searchDebounce);
+        _searchDebounce = setTimeout(() => loadAndDisplayClients(e.target.value), 120);
+    });
+    const _clearBtn = document.getElementById('client-search-clear');
+    if (_clearBtn) {
+        _clearBtn.addEventListener('click', () => {
+            clientSearch.value = '';
+            loadAndDisplayClients('');
+            clientSearch.focus();
+        });
+    }
 
     function initMap() {
         if (mapInitialized) return;
@@ -1856,7 +1904,7 @@
         };
         document.getElementById('selectMapBtn').onclick = () => {
             selectingFromMap = true;
-            if (editingProjectId) { const m = markersMap.get(editingProjectId); if (m) m.remove(); }
+            if (editingProjectId) { const m = markersMap.get(String(editingProjectId)); if (m) m.remove(); }
             closeModal();
             map.getContainer().style.cursor = 'crosshair';
         };
@@ -1918,9 +1966,9 @@
         }
         let visitedHtml = p.visited ?
             '<div style="color:#10b981;font-weight:bold;margin-bottom:8px;font-size:13px">✓ Visitado</div>' :
-            `<button onclick="markProjectVisited(${p.id})" style="width:100%;padding:6px;font-size:12px;background:#6b7280;color:#fff;border:none;border-radius:6px;cursor:pointer;margin-bottom:8px">Marcar como Visitado</button>`;
+            `<button onclick="markProjectVisited('${p.id}')" style="width:100%;padding:6px;font-size:12px;background:#6b7280;color:#fff;border:none;border-radius:6px;cursor:pointer;margin-bottom:8px">Marcar como Visitado</button>`;
         const marker = L.circleMarker([p.lat, p.lng], { radius: 9, color, fillColor: color, fillOpacity: 0.9 }).addTo(map);
-        markersMap.set(p.id, marker);
+        markersMap.set(String(p.id), marker);
         marker.bindPopup(`<div style="min-width:280px;font-family:Inter,sans-serif">
             <div style="background:${bg};color:#000;padding:8px;border-radius:8px;font-weight:700;text-align:center;font-size:15px;margin-bottom:10px;">Faltan ${days} días</div>
             <div style="font-size:18px;font-weight:800;margin-bottom:8px">${p.name}</div>
@@ -1931,9 +1979,9 @@
             <div style="font-size:13px;color:#374151;margin-bottom:10px">📝 ${p.notes || 'Sin notas'}</div>
             ${visitedHtml}
             <div style="display:flex;gap:8px">
-                <button onclick="editProject(${p.id})" style="flex:1;padding:6px;font-size:12px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer;">Editar</button>
-                <button onclick="deleteProject(${p.id})" style="flex:1;padding:6px;font-size:12px;background:#dc2626;color:#fff;border:none;border-radius:6px;cursor:pointer;">Eliminar</button>
-                <button onclick="shareProject(${p.id})" style="flex:1;padding:6px;font-size:12px;background:#10b981;color:#fff;border:none;border-radius:6px;cursor:pointer;">Compartir</button>
+                <button onclick="editProject('${p.id}')" style="flex:1;padding:6px;font-size:12px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer;">Editar</button>
+                <button onclick="deleteProject('${p.id}')" style="flex:1;padding:6px;font-size:12px;background:#dc2626;color:#fff;border:none;border-radius:6px;cursor:pointer;">Eliminar</button>
+                <button onclick="shareProject('${p.id}')" style="flex:1;padding:6px;font-size:12px;background:#10b981;color:#fff;border:none;border-radius:6px;cursor:pointer;">Compartir</button>
             </div></div>`);
     }
     function loadProjects() { getStoredProjects().forEach(createMarker); }
@@ -1953,26 +2001,26 @@
                 <div><div class="font-bold flex items-center gap-2">${p.visited ? '<span class="text-green-500 text-xs">✓</span>' : '<span class="text-gray-300 text-xs">○</span>'} ${p.name}</div>
                 <div class="text-sm text-gray-500">📞 ${p.phone}</div><div class="text-sm">🧱 ${p.material}</div></div>
                 <span class="text-xs px-2 py-1 rounded-full bg-${color}-100">${days} días</span></div>`;
-            item.onclick = () => { const m = markersMap.get(p.id); if (m) { map.setView(m.getLatLng(), 17); m.openPopup(); } projectListModal.classList.add('hidden'); };
+            item.onclick = () => { const m = markersMap.get(String(p.id)); if (m) { map.setView(m.getLatLng(), 17); m.openPopup(); } projectListModal.classList.add('hidden'); };
             projectListDiv.appendChild(item);
         });
     }
 
     window.markProjectVisited = function(id) {
         let projects = getStoredProjects();
-        const i = projects.findIndex(p => p.id === id);
+        const i = projects.findIndex(p => String(p.id) === String(id));
         if (i !== -1) {
             projects[i].visited = true;
             saveProjects(projects);
-            const oldM = markersMap.get(id);
-            if (oldM) { oldM.remove(); markersMap.delete(id); }
+            const oldM = markersMap.get(String(id));
+            if (oldM) { oldM.remove(); markersMap.delete(String(id)); }
             createMarker(projects[i]);
-            const newM = markersMap.get(id);
+            const newM = markersMap.get(String(id));
             if (newM) newM.openPopup();
         }
     };
     window.shareProject = function(id) {
-        const p = getStoredProjects().find(x => x.id === id);
+        const p = getStoredProjects().find(x => String(x.id) === String(id));
         if (!p) return;
         let message = `*Detalles del Proyecto*\n👤 *Cliente:* ${p.name}\n📞 *Teléfono:* ${p.phone}\n`;
         if (p.material) message += `🧱 *Material:* ${p.material}\n`;
@@ -1999,18 +2047,18 @@
         const linkedQuoteId = document.getElementById('projectQuoteSelect').value || null;
         if (linkedClientId) {
             let clients = JSON.parse(localStorage.getItem('clients') || '[]');
-            const idx = clients.findIndex(c => c.id === linkedClientId);
+            const idx = clients.findIndex(c => String(c.id) === String(linkedClientId));
             if (idx !== -1) {
                 if (!clients[idx].categories) clients[idx].categories = [];
                 if (!clients[idx].categories.includes('Proyectos')) { clients[idx].categories.push('Proyectos'); localStorage.setItem('clients', JSON.stringify(clients)); }
             }
         }
         if (editingProjectId) {
-            const i = projects.findIndex(p => p.id === editingProjectId);
+            const i = projects.findIndex(p => String(p.id) === String(editingProjectId));
             if (i === -1) return;
             projects[i] = { ...projects[i], quoteId: linkedQuoteId, clientId: linkedClientId || null, address: clientNameInput.dataset.address || '', name: clientNameInput.value, phone: clientPhoneInput.value, material: document.getElementById('material').value, closeDate: document.getElementById('closeDate').value, notes: document.getElementById('notes').value, lat: selectedLatLng.lat, lng: selectedLatLng.lng };
-            const oldM = markersMap.get(editingProjectId);
-            if (oldM) { oldM.remove(); markersMap.delete(editingProjectId); }
+            const oldM = markersMap.get(String(editingProjectId));
+            if (oldM) { oldM.remove(); markersMap.delete(String(editingProjectId)); }
             createMarker(projects[i]);
         } else {
             const p = { id: genId(), status: 'activo', quoteId: linkedQuoteId, clientId: linkedClientId || null, address: clientNameInput.dataset.address || '', name: clientNameInput.value, phone: clientPhoneInput.value, material: document.getElementById('material').value, closeDate: document.getElementById('closeDate').value, notes: document.getElementById('notes').value, lat: selectedLatLng.lat, lng: selectedLatLng.lng, createdAt: new Date().toISOString() };
@@ -2029,7 +2077,7 @@
         closeModal();
     }
     window.editProject = function(id) {
-        const p = getStoredProjects().find(x => x.id === id);
+        const p = getStoredProjects().find(x => String(x.id) === String(id));
         if (!p) return;
         editingProjectId = id;
         selectedLatLng = { lat: p.lat, lng: p.lng };
@@ -2041,7 +2089,7 @@
         clientIdInput.value = p.clientId || '';
         clientNameInput.dataset.address = p.address || '';
         if (p.clientId) {
-            const c = getClients().find(c => c.id === p.clientId);
+            const c = getClients().find(c => String(c.id) === String(p.clientId));
             if (c) {
                 const quotes = JSON.parse(localStorage.getItem('quotes') || '[]').filter(q => q.clientId === c.id && (q.status === 'abierta' || !q.status));
                 const select = document.getElementById('projectQuoteSelect');
@@ -2058,7 +2106,7 @@
     };
     window.deleteProject = function(id) {
         if (!confirm('¿Eliminar este punto del mapa definitivamente?')) return;
-        let projects = getStoredProjects().filter(p => p.id !== id);
+        let projects = getStoredProjects().filter(p => String(p.id) !== String(id));
         saveProjects(projects);
         let quotes = JSON.parse(localStorage.getItem('quotes') || '[]');
         quotes.forEach(q => { if(q.projectId == id) q.projectId = null; });
@@ -2073,10 +2121,14 @@
     const quoteClientResults = document.getElementById('quoteClientResults');
 
     quoteClientSearch.addEventListener('input', () => {
-        const q = quoteClientSearch.value.toLowerCase().trim();
+        const q = normalizeText(quoteClientSearch.value);
+        const qPhone = normalizePhone(quoteClientSearch.value);
         quoteClientResults.innerHTML = '';
         if (!q) { quoteClientResults.classList.add('hidden'); return; }
-        const matches = getClients().filter(c => `${c.name} ${c.lastname||''} ${c.phone}`.toLowerCase().includes(q));
+        const matches = getClients().filter(c => {
+            const hay = normalizeText(`${c.name} ${c.lastname||''} ${c.phone}`);
+            return hay.includes(q) || (qPhone && normalizePhone(c.phone).includes(qPhone));
+        });
         if (!matches.length) { quoteClientResults.innerHTML = `<div class="px-3 py-2 text-sm text-gray-500">Sin resultados</div>`; quoteClientResults.classList.remove('hidden'); return; }
         matches.forEach(c => {
             const item = document.createElement('div');
@@ -2119,7 +2171,7 @@
         document.getElementById('saveQuoteBtn').textContent = 'Guardar Cotización';
         if (quoteId) {
             const quotes = JSON.parse(localStorage.getItem('quotes') || '[]');
-            const q = quotes.find(x => x.id === quoteId);
+            const q = quotes.find(x => String(x.id) === String(quoteId));
             if (q) {
                 editingQuoteId = quoteId;
                 document.getElementById('quoteModalTitle').textContent = 'Editar Cotización';
